@@ -1,6 +1,6 @@
 // 한 번 열린 게임을 방문자 기기에 저장해 두고, 깃허브에 연결이 안 될 때 저장해 둔 것으로 엽니다.
 //
-// 켜고 끄는 곳은 /arcade/region.js 맨 아래입니다. 한국 시간대 기기에서는 켜지지 않습니다.
+// 켜고 끄는 곳은 /arcade/region.js 맨 아래의 STORE 입니다.
 // 이 주소(github.io) 아래 모든 게임을 이 파일 하나가 맡습니다. 새 게임도 region.js 를 부르기만 하면 됩니다.
 //
 //   연결될 때     : 늘 깃허브의 새 버전을 엽니다. 저장본은 뒤에서 새것으로 바뀝니다.
@@ -135,9 +135,9 @@ const pick = async (n, path) => (await caches.open(n.box)).match(flat(path), { i
 const twin = (n, t) => t && [n, n.prev].find(x => x && x.tags[t.path] === t.tag && (!x.raw || x.box === t.box)) || null;
 
 // 대답이 늦거나 끊기면 저장본으로
-function either(live, kept) {
+function either(live, kept, ms = WAIT) {
   return new Promise(done => {
-    const timer = setTimeout(done, WAIT, kept);
+    const timer = setTimeout(done, ms, kept);
     live.then(a => { clearTimeout(timer); done(broken(a) ? kept : a); }, () => { clearTimeout(timer); done(kept); });
   });
 }
@@ -159,7 +159,7 @@ self.addEventListener('fetch', e => {
 });
 
 async function page(e, r, u, g) {
-  const live = fetch(r, { cache: 'no-cache' });
+  const born = Date.now(), live = fetch(r, { cache: 'no-cache' });
   live.catch(() => {});
   await ready;
   const n = index.get(g), path = flat(u.pathname);
@@ -171,7 +171,7 @@ async function page(e, r, u, g) {
   if (!a.ok) return a;                               // 없는 주소이거나, 끝에 / 를 붙인 주소로 넘기는 대답
   const own = a === kept ? from : twin(n, { path, tag: tag(a) });    // 지금 깃허브에 있는 것과 같은 버전의 저장본
   const copy = a === kept ? kept : own && await pick(own, path);
-  e.waitUntil(note(e.resultingClientId, { game: g, path, tag: tag(copy || a), box: copy ? own.box : '' }));
+  e.waitUntil(note(e.resultingClientId, { game: g, path, tag: tag(copy || a), box: copy ? own.box : '', born }));
   if (!own) checked.delete(g);                       // 새 버전이 올라왔으니 저장본도 곧 바꿉니다
   if (copy && a !== kept && a.body) a.body.cancel().catch(() => {});
   return copy || a;
@@ -183,7 +183,7 @@ async function part(e, r, u, g) {
   if (!n) return fetch(r);
   const ranged = r.headers.has('range'), hard = r.cache === 'reload' || r.cache === 'no-store';
   const live = () => fetch(ranged ? r : new Request(r, { cache: hard ? r.cache : 'no-cache' }));
-  if (u.pathname === GATE) return gate(n, live());
+  if (u.pathname === GATE) return gate(e, n, live(), g);
   const path = flat(u.pathname), inside = path.indexOf('/' + g + '/') === 0;   // 오락실은 다른 게임의 아이콘도 빌려 씁니다
   const mine = inside && twin(n, await tab(e.clientId, g));
   const kept = mine && await pick(mine, path);
@@ -195,14 +195,19 @@ async function part(e, r, u, g) {
   return cut(r, clean(a));
 }
 
-async function gate(n, live) {
-  const kept = await pick(n, GATE);
-  const a = await (kept ? either(live, kept) : live);
-  if (a !== kept && a.ok && tag(a) !== n.tags[GATE]) {
-    const body = await a.clone().arrayBuffer();
-    await (await caches.open(n.box)).put(GATE, packed(a, body));
-    n.tags[GATE] = tag(a);
-  }
+// 한국 기기에서는 이 파일이 와야 화면이 나옵니다. 화면 한 장을 받느라 이미 오래 기다렸으면 여기서 또 6초를 기다리지 않습니다.
+async function gate(e, n, live, g) {
+  live.catch(() => {});
+  const kept = await pick(n, GATE), t = await tab(e.clientId, g), spent = t && t.born ? Date.now() - t.born : 0;
+  const a = await (kept ? either(live, kept, Math.max(1500, WAIT - spent)) : live);
+  const renew = async x => {
+    if (!x.ok || tag(x) === n.tags[GATE]) return;
+    const body = await x.arrayBuffer();
+    await (await caches.open(n.box)).put(GATE, packed(x, body));
+    n.tags[GATE] = tag(x);
+  };
+  if (a !== kept) await renew(a.clone());
+  else e.waitUntil(live.then(renew).catch(() => {}));   // 늦게라도 오면 다음에 열 때 쓰게 바꿔 둡니다
   return clean(a);
 }
 
