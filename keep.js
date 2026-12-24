@@ -352,7 +352,8 @@ async function put(n, home, p, a) {
   drop(n, p);
   if (!TEXT.test(p) || p === GATE || p.indexOf(home) !== 0) return;
   if (!bare.has(n.box)) bare.set(n.box, new Set());
-  const text = new TextDecoder().decode(body), short = bare.get(n.box);
+  // 글자 묶음마다 파일이 나뉜 글꼴은 수백 개라 이름을 모으지 않습니다. 화면에 쓰인 것만 저장됩니다.
+  const text = new TextDecoder().decode(body).replace(/@font-face\s*{[^}]*unicode-range[^}]*}/gi, ''), short = bare.get(n.box);
   const m = /(\/|\.html?)$/.test(p) && /<script[^>]*importmap[^>]*>([\s\S]*?)<\/script>/i.exec(text);
   if (m) {                                           // "three/addons/" 처럼 줄여 부르는 이름을 실제 자리로 바꿉니다
     try { const all = JSON.parse(m[1]).imports; for (const k in all) if (/\/$/.test(k) && !n.maps.some(q => q[0] === k)) n.maps.push([k, all[k]]); } catch (x) {}
