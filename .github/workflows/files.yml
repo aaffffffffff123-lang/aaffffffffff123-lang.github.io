@@ -1,0 +1,33 @@
+# 대여점(/arcade/rental/)에서 받는 파일을 이 주소의 /rental/ 에도 똑같이 놓아둔다.
+# 깃허브 다운로드 자리(릴리스)는 로그인하지 않은 사람을 로그인 창으로 보내는 일이 있다. 여기 있는 것은 사이트의 일부라 그런 일이 없다.
+# 20분마다 arcade 저장소의 릴리스(rental)를 보고, 새로 올라간 파일만 옮긴다. 하는 일은 files.py 에 있다.
+name: 대여점 파일 옮기기
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/files.yml', '.github/workflows/files.py']
+permissions:
+  contents: write # /rental/ 을 고친 커밋을 올린다
+  pages: write # 그 커밋으로 사이트를 다시 만들게 한다
+concurrency:
+  group: files
+  cancel-in-progress: false
+jobs:
+  files:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # 바로 앞 커밋까지 있어야 옮긴 커밋을 고쳐 쓸 수 있다
+          filter: 'blob:none' # 이미 놓아둔 큰 파일은 내려받지 않는다
+          sparse-checkout: |
+            /.github/
+            /rental/files.json
+          sparse-checkout-cone-mode: false
+      - run: python3 .github/workflows/files.py
+        env:
+          GH_TOKEN: ${{ github.token }}
