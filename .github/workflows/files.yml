@@ -31,3 +31,4 @@ jobs:
       - run: python3 .github/workflows/files.py
         env:
           GH_TOKEN: ${{ github.token }}
+# 2026-12-28 대여점 파일 갱신 · arcade 1ea053b
